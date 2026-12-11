@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Scholar — Signing in…</title>
+  <link rel="stylesheet" href="../css/style.css" />
+  <style>
+    body { display:flex; align-items:center; justify-content:center; min-height:100vh; flex-direction:column; gap:16px; }
+  </style>
+</head>
+<body>
+  <div class="spinner" style="width:24px;height:24px;border-width:3px"></div>
+  <p id="status" style="font-size:13px;color:var(--text-3)">Completing sign in…</p>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/auth.js"></script>
+  <script>
+    async function handleCallback() {
+      const sb = getSupabase()
+
+      // Implicit flow puts tokens in the URL hash: #access_token=...&refresh_token=...
+      // The Supabase SDK detects this automatically via detectSessionInUrl: true
+      // We just need to wait for it to process the hash then check the session
+
+      // Log what we received for debugging
+      console.log('Hash:', window.location.hash)
+      console.log('Search:', window.location.search)
+
+      // Give SDK time to parse tokens from URL
+      await new Promise(r => setTimeout(r, 1200))
+
+      const { data: { session }, error } = await sb.auth.getSession()
+      console.log('Session:', session, 'Error:', error)
+
+      if (session) {
+        document.getElementById('status').textContent = 'Signed in! Redirecting…'
+        window.location.href = '/pages/dashboard.html'
+      } else {
+        console.error('No session:', error)
+        document.getElementById('status').textContent = 'Sign in failed — redirecting…'
+        setTimeout(() => {
+          window.location.href = '/pages/login.html'
+        }, 1500)
+      }
+    }
+
+    handleCallback()
+  </script>
+</body>
+</html>

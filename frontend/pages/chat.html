@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scholar — Chat Q&A</title>
+  <link rel="stylesheet" href="../css/style.css" />
+  <style>
+    body, .app { height: 100vh; overflow: hidden; }
+    .chat-layout { display: flex; flex-direction: column; height: 100vh; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div id="sidebar-root"></div>
+
+  <div class="chat-layout" style="flex:1;min-width:0">
+    <!-- Topbar -->
+    <div class="chat-topbar">
+      <span style="font-size:16px">◎</span>
+      <span class="chat-topbar-title">Chat Q&A</span>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
+        <button id="clear-btn" onclick="clearHistory()"
+          style="display:none;font-size:11px;padding:5px 10px;border-radius:7px;
+                 background:none;border:1px solid var(--border);color:var(--text-3);cursor:pointer"
+          onmouseover="this.style.borderColor='var(--red)';this.style.color='var(--red)'"
+          onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-3)'">
+          Clear history
+        </button>
+        <div class="doc-selector">
+          <button class="doc-selector-btn" id="doc-btn" onclick="toggleDropdown()">
+            <span>📄</span>
+            <span id="selected-doc-label">Select a document…</span>
+            <span id="chevron" style="font-size:10px;transition:transform .2s">▾</span>
+          </button>
+          <div class="doc-dropdown" id="doc-dropdown">
+            <div style="padding:16px;text-align:center;color:var(--text-3);font-size:12px">
+              <span class="spinner"></span> Loading…
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Messages -->
+    <div class="chat-messages" id="messages">
+      <div class="chat-empty" id="empty-state">
+        <div class="chat-empty-icon">◎</div>
+        <div>
+          <div class="chat-empty-title">Ask anything about your materials</div>
+          <div class="chat-empty-sub" id="empty-sub">Select a document above to get started</div>
+        </div>
+        <div class="suggested-grid" id="suggestions" style="display:none"></div>
+      </div>
+    </div>
+
+    <!-- Input -->
+    <div class="chat-input-wrap">
+      <div class="chat-input-box">
+        <textarea class="chat-textarea" id="chat-input" rows="1"
+          placeholder="Select a document first…" disabled></textarea>
+        <button class="send-btn empty" id="send-btn" onclick="sendMessage()">➤</button>
+      </div>
+      <div class="chat-hint">Answers grounded in your uploaded document via RAG</div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/shared.js"></script>
+<script>
+(async () => {
+  const _session = await requireAuth()
+  if (!_session) return
+  document.getElementById('sidebar-root').innerHTML = buildSidebar('chat')
+  await injectUserInSidebar(_session)
+  logActivity('chat')
+  loadStreakInSidebar()
+
+  const suggestions = [
+    'Explain the key concepts in this document',
+    'Summarise the main points',
+    'Give me 5 practice questions on this topic',
+    'What are the most important definitions?',
+  ]
+
+  let selectedDoc         = null
+  let isLoading           = false
+  let conversationHistory = []
+
+  function getToken() {
+    try {
+      const key = Object.keys(localStorage).find(k => k.includes('-auth-token'))
+      if (!key) return ''
+      return JSON.parse(localStorage.getItem(key))?.access_token || ''
+    } catch { return '' }
+  }
+  function authHeaders() {
+    return { 'Authorization': `Bearer ${getToken()}` }
+  }
+
+  // ── Load documents ────────────────────────────────────
+  async function loadDocuments() {
+    try {
+      const res  = await fetch('/documents', { headers: authHeaders() })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      const docs = (data.documents || []).filter(d => d.status === 'ready')
+      buildDropdown(docs)
+      return docs
+    } catch (err) {
+      document.getElementById('doc-dropdown').innerHTML =
+        `<div style="padding:16px;color:var(--red);font-size:12px">${err.message}</div>`
+      return []
+    }
+  }
+
+  function buildDropdown(docs) {
+    if (docs.length === 0) {
+      document.getElementById('doc-dropdown').innerHTML = `
+        <div style="padding:16px;text-align:center;color:var(--text-3);font-size:12px">
+          No documents ready yet.<br>
+          <a href="upload.html" style="color:var(--accent)">Upload a document first →</a>
+        </div>`
+      return
+    }
+    document.getElementById('doc-dropdown').innerHTML = docs.map(d => `
+      <div class="doc-opt ${selectedDoc?.id === d.id ? 'selected' : ''}"
+           onclick="selectDoc('${d.id}', ${JSON.stringify(d.title).replace(/"/g, '&quot;')})">
+        <span>📄</span>
+        <div>
+          <div>${d.title}</div>
+          <div class="doc-opt-meta">${d.chunk_count || 0} chunks</div>
+        </div>
+      </div>
+    `).join('')
+  }
+
+  // ── Load chat history for a document ─────────────────
+  async function loadHistory(docId) {
+    try {
+      const res  = await fetch(`/chat/history/${docId}`, { headers: authHeaders() })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+
+      const msgs = data.messages || []
+      conversationHistory = msgs.map(m => ({ role: m.role, content: m.content }))
+
+      // Render existing messages
+      const container = document.getElementById('messages')
+      if (msgs.length > 0) {
+        document.getElementById('empty-state')?.remove()
+        msgs.forEach(m => renderBubble(m.role, m.content))
+        container.lastElementChild?.scrollIntoView({ block: 'end' })
+        document.getElementById('clear-btn').style.display = 'block'
+      }
+    } catch (err) {
+      console.error('Failed to load history:', err)
+    }
+  }
+
+  // ── Save a message to history ─────────────────────────
+  async function saveMessage(role, content) {
+    if (!selectedDoc) return
+    fetch('/chat/history', {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_id: selectedDoc.id, role, content }),
+    }).catch(console.error)
+  }
+
+  // ── Clear history ─────────────────────────────────────
+  window.clearHistory = async function() {
+    if (!selectedDoc) return
+    if (!confirm('Clear all chat history for this document?')) return
+
+    await fetch(`/chat/history/${selectedDoc.id}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    })
+
+    conversationHistory = []
+    document.getElementById('clear-btn').style.display = 'none'
+
+    // Reset messages area
+    const container = document.getElementById('messages')
+    container.innerHTML = `
+      <div class="chat-empty" id="empty-state">
+        <div class="chat-empty-icon">◎</div>
+        <div>
+          <div class="chat-empty-title">Ask anything about your materials</div>
+          <div class="chat-empty-sub" id="empty-sub">
+            Answers grounded in <em style="color:var(--accent)">${selectedDoc.title}</em>
+          </div>
+        </div>
+        <div class="suggested-grid" id="suggestions">
+          ${suggestions.map(s => `
+            <button class="suggestion-btn" onclick="sendMessage(${JSON.stringify(s)})">${s}</button>
+          `).join('')}
+        </div>
+      </div>`
+    toast('Chat history cleared')
+  }
+
+  // ── Select document ───────────────────────────────────
+  window.selectDoc = async function(id, title) {
+    selectedDoc = { id, title }
+    document.getElementById('selected-doc-label').textContent = title
+    document.getElementById('doc-dropdown').classList.remove('open')
+    document.getElementById('chevron').style.transform = ''
+    conversationHistory = []
+    document.getElementById('clear-btn').style.display = 'none'
+
+    // Reset messages
+    const container = document.getElementById('messages')
+    container.innerHTML = `
+      <div class="chat-empty" id="empty-state">
+        <div class="chat-empty-icon">◎</div>
+        <div>
+          <div class="chat-empty-title">Ask anything about your materials</div>
+          <div class="chat-empty-sub">
+            Answers grounded in <em style="color:var(--accent)">${title}</em>
+          </div>
+        </div>
+        <div class="suggested-grid" id="suggestions" style="display:grid">
+          ${suggestions.map(s => `
+            <button class="suggestion-btn" onclick="sendMessage(${JSON.stringify(s)})">${s}</button>
+          `).join('')}
+        </div>
+      </div>`
+
+    // Enable input
+    const input = document.getElementById('chat-input')
+    input.disabled    = false
+    input.placeholder = 'Ask a question about your materials…'
+
+    // Load existing history
+    await loadHistory(id)
+  }
+
+  // ── Dropdown ──────────────────────────────────────────
+  window.toggleDropdown = function() {
+    const dd = document.getElementById('doc-dropdown')
+    const ch = document.getElementById('chevron')
+    dd.classList.toggle('open')
+    ch.style.transform = dd.classList.contains('open') ? 'rotate(180deg)' : ''
+  }
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.doc-selector')) {
+      document.getElementById('doc-dropdown').classList.remove('open')
+      document.getElementById('chevron').style.transform = ''
+    }
+  })
+
+  // ── Input ─────────────────────────────────────────────
+  const inputEl = document.getElementById('chat-input')
+  const sendBtn = document.getElementById('send-btn')
+
+  inputEl.addEventListener('input', () => {
+    autoResize(inputEl)
+    sendBtn.className = `send-btn ${inputEl.value.trim() && selectedDoc ? 'ready' : 'empty'}`
+  })
+  inputEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }
+  })
+
+  // ── Render bubble ─────────────────────────────────────
+  function escapeHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  }
+
+  function renderBubble(role, content, streaming = false) {
+    document.getElementById('empty-state')?.remove()
+
+    const wrap   = document.createElement('div')
+    wrap.className = `msg ${role} fade-up`
+    const avatar = document.createElement('div')
+    avatar.className = `msg-avatar ${role}`
+    avatar.textContent = role === 'user' ? '👤' : '✨'
+    const body   = document.createElement('div')
+    body.className = 'msg-body'
+    const bubble = document.createElement('div')
+    bubble.className = `msg-bubble ${role}`
+
+    if (role === 'user') {
+      bubble.style.maxWidth = '80%'
+      body.style.display    = 'flex'
+      body.style.justifyContent = 'flex-end'
+    }
+
+    bubble.textContent = content
+    body.appendChild(bubble)
+    wrap.appendChild(avatar)
+    wrap.appendChild(body)
+    document.getElementById('messages').appendChild(wrap)
+    wrap.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    return bubble
+  }
+
+  function appendLoadingIndicator() {
+    const el = document.createElement('div')
+    el.className = 'msg ai fade-up'
+    el.id = 'loading-indicator'
+    el.innerHTML = `
+      <div class="msg-avatar ai">✨</div>
+      <div class="msg-body">
+        <div style="display:flex;align-items:center;gap:8px;color:var(--text-3);font-size:13px;padding:8px 0">
+          <span class="spinner"></span> Searching your document…
+        </div>
+      </div>`
+    document.getElementById('messages').appendChild(el)
+    el.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    return el
+  }
+
+  // ── Send ──────────────────────────────────────────────
+  window.sendMessage = async function(preset) {
+    const text = preset ?? inputEl.value.trim()
+    if (!text || isLoading || !selectedDoc) return
+
+    isLoading = true
+    inputEl.value = ''
+    inputEl.style.height = '24px'
+    sendBtn.className = 'send-btn empty'
+
+    conversationHistory.push({ role: 'user', content: text })
+    renderBubble('user', text)
+    saveMessage('user', text)
+
+    document.getElementById('clear-btn').style.display = 'block'
+    const loader = appendLoadingIndicator()
+
+    try {
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages:      conversationHistory,
+          documentTitle: selectedDoc.title,
+          documentId:    selectedDoc.id,
+        }),
+      })
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: res.statusText }))
+        throw new Error(err.error || `Server error ${res.status}`)
+      }
+
+      loader.remove()
+      const bubble = renderBubble('ai', '')
+
+      const reader  = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer    = ''
+      let fullText  = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop()
+        for (const line of lines) {
+          const t = line.trim()
+          if (!t || t === 'data: [DONE]') continue
+          if (t.startsWith('data: ')) {
+            try {
+              const json = JSON.parse(t.slice(6))
+              if (json.error) throw new Error(json.error)
+              if (json.token) {
+                fullText += json.token
+                bubble.textContent = fullText
+                bubble.scrollIntoView({ behavior: 'smooth', block: 'end' })
+              }
+            } catch(e) {
+              if (e.message !== 'Unexpected end of JSON input') console.warn(e)
+            }
+          }
+        }
+      }
+
+      if (fullText) {
+        conversationHistory.push({ role: 'assistant', content: fullText })
+        saveMessage('assistant', fullText)
+      }
+
+    } catch (err) {
+      loader.remove()
+      const bubble = renderBubble('ai', `⚠ ${err.message}`)
+      bubble.style.color  = 'var(--red)'
+      bubble.style.border = '1px solid rgba(224,92,92,0.3)'
+      console.error('Chat error:', err)
+    } finally {
+      isLoading = false
+      sendBtn.className = inputEl.value.trim() && selectedDoc ? 'send-btn ready' : 'send-btn empty'
+    }
+  }
+
+  // ── Init ──────────────────────────────────────────────
+  await loadDocuments()
+})()
+</script>
+</body>
+</html>

@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scholar — Overview</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div class="app">
+  <div id="sidebar-root"></div>
+
+  <main class="main">
+    <div class="page-header">
+      <p class="page-eyebrow" id="date-label"></p>
+      <h1 class="page-title">Good morning, <em id="user-name">…</em></h1>
+      <p class="page-sub" id="due-sub">Loading your dashboard…</p>
+    </div>
+
+    <!-- Inactivity warning banner -->
+    <div id="inactivity-banner" style="display:none;margin-bottom:20px;padding:14px 16px;border-radius:10px;
+         background:rgba(224,92,92,0.08);border:1px solid rgba(224,92,92,0.3);
+         display:flex;align-items:center;gap:12px">
+      <span style="font-size:20px">🚩</span>
+      <div>
+        <div style="font-size:13px;font-weight:500;color:var(--red)" id="inactivity-title"></div>
+        <div style="font-size:12px;color:var(--text-3);margin-top:2px">Jump back in to keep your knowledge fresh.</div>
+      </div>
+    </div>
+
+    <div class="stat-grid" style="grid-template-columns:repeat(5,1fr)">
+      <div class="stat-card fade-up" style="animation-delay:.05s">
+        <div class="stat-top"><span class="stat-label">Documents</span><span class="stat-icon" style="color:var(--accent)">📄</span></div>
+        <div class="stat-value" id="stat-docs">—</div>
+        <div class="stat-sub" id="stat-docs-sub">loading…</div>
+      </div>
+      <div class="stat-card fade-up" style="animation-delay:.10s">
+        <div class="stat-top"><span class="stat-label">Flashcards</span><span class="stat-icon" style="color:var(--teal)">🧠</span></div>
+        <div class="stat-value" id="stat-cards">—</div>
+        <div class="stat-sub" id="stat-cards-sub">loading…</div>
+      </div>
+      <div class="stat-card fade-up" style="animation-delay:.15s">
+        <div class="stat-top"><span class="stat-label">Mastered</span><span class="stat-icon" style="color:var(--green)">⚡</span></div>
+        <div class="stat-value" id="stat-mastered">—</div>
+        <div class="stat-sub">interval ≥ 7 days</div>
+      </div>
+      <div class="stat-card fade-up" style="animation-delay:.18s">
+        <div class="stat-top"><span class="stat-label">Study time</span><span class="stat-icon" style="color:var(--purple)">⏳</span></div>
+        <div class="stat-value" id="stat-time">—</div>
+        <div class="stat-sub">last 60 days</div>
+      </div>
+      <div class="stat-card fade-up" style="animation-delay:.20s">
+        <div class="stat-top"><span class="stat-label">Study streak</span><span class="stat-icon" style="color:var(--accent)">🔥</span></div>
+        <div class="stat-value" id="streak-count" style="color:var(--accent)">—</div>
+        <div class="stat-sub">days in a row</div>
+        <div class="streak-days" id="streak-dots" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card fade-up" style="animation-delay:.25s">
+        <div class="section-head">
+          <div>
+            <div class="section-title">This week</div>
+            <div class="section-meta">Activity per day</div>
+          </div>
+        </div>
+        <div class="bar-chart" id="bar-chart"></div>
+      </div>
+
+      <div class="card fade-up" style="animation-delay:.28s;display:flex;flex-direction:column;gap:12px">
+        <div class="section-title">Quick actions</div>
+        <a href="upload.html" class="btn btn-ghost btn-full" style="justify-content:flex-start;gap:10px">📄 Upload new document</a>
+        <a href="chat.html"   class="btn btn-ghost btn-full" style="justify-content:flex-start;gap:10px">◎ Chat with materials</a>
+        <a href="flashcards.html" class="btn btn-ghost btn-full" style="justify-content:flex-start;gap:10px">🧠 Review flashcards</a>
+        <a href="quiz.html"   class="btn btn-ghost btn-full" style="justify-content:flex-start;gap:10px">📋 Generate a quiz</a>
+      </div>
+    </div>
+
+    <div class="bottom-grid">
+      <div class="card fade-up" style="animation-delay:.30s">
+        <div class="section-head">
+          <span class="section-title">Recent materials</span>
+          <a href="upload.html" class="section-link">View all →</a>
+        </div>
+        <div id="doc-list"><div style="color:var(--text-3);font-size:12px;padding:8px">Loading…</div></div>
+      </div>
+
+      <div class="card fade-up" style="animation-delay:.33s">
+        <div class="section-head">
+          <span class="section-title">Due for review</span>
+          <a href="flashcards.html" class="section-link">Start →</a>
+        </div>
+        <div id="fc-list"><div style="color:var(--text-3);font-size:12px;padding:8px">Loading…</div></div>
+        <a href="flashcards.html" class="btn btn-primary btn-full" style="margin-top:12px" id="review-btn">🧠 Review cards</a>
+      </div>
+    </div>
+
+    <!-- Deadlines -->
+    <div class="card fade-up" style="animation-delay:.36s;margin-top:24px">
+      <div class="section-head">
+        <span class="section-title">Deadlines</span>
+        <button class="btn btn-ghost" style="font-size:11px;padding:5px 10px" onclick="toggleDeadlineForm()">+ Add deadline</button>
+      </div>
+
+      <!-- Add form -->
+      <div id="deadline-form" style="display:none;margin-bottom:14px;padding:12px;border-radius:8px;background:var(--bg-2);border:1px solid var(--border)">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input type="text" id="deadline-title" placeholder="e.g. Thermodynamics exam"
+            style="flex:2;min-width:160px;padding:8px 10px;border-radius:7px;background:var(--bg-1);border:1px solid var(--border);color:var(--text);font-size:12.5px;outline:none" />
+          <input type="date" id="deadline-date"
+            style="flex:1;min-width:120px;padding:8px 10px;border-radius:7px;background:var(--bg-1);border:1px solid var(--border);color:var(--text);font-size:12.5px;outline:none" />
+          <input type="time" id="deadline-time" value="09:00"
+            style="flex:0 0 90px;padding:8px 10px;border-radius:7px;background:var(--bg-1);border:1px solid var(--border);color:var(--text);font-size:12.5px;outline:none" />
+          <select id="deadline-doc"
+            style="flex:1;min-width:140px;padding:8px 10px;border-radius:7px;background:var(--bg-1);border:1px solid var(--border);color:var(--text-2);font-size:12.5px;outline:none">
+            <option value="">No linked document</option>
+          </select>
+          <button class="btn btn-primary" style="font-size:12px" onclick="addDeadline()">Add</button>
+        </div>
+      </div>
+
+      <div id="deadline-list"><div style="color:var(--text-3);font-size:12px;padding:8px">Loading…</div></div>
+    </div>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/shared.js"></script>
+<script>
+(async () => {
+  const _session = await requireAuth()
+  if (!_session) return
+  document.getElementById('sidebar-root').innerHTML = buildSidebar('dashboard')
+  await injectUserInSidebar(_session)
+  document.getElementById('date-label').textContent = formatDate()
+  logActivity('chat')
+
+  function getToken() {
+    try {
+      const key = Object.keys(localStorage).find(k => k.includes('-auth-token'))
+      if (!key) return ''
+      return JSON.parse(localStorage.getItem(key))?.access_token || ''
+    } catch { return '' }
+  }
+
+  function timeAgo(dateStr) {
+    const diff = Date.now() - new Date(dateStr).getTime()
+    const mins = Math.floor(diff / 60000)
+    if (mins < 1)  return 'just now'
+    if (mins < 60) return `${mins}m ago`
+    const hrs = Math.floor(mins / 60)
+    if (hrs < 24)  return `${hrs}h ago`
+    return `${Math.floor(hrs / 24)}d ago`
+  }
+
+  function formatDuration(totalSeconds) {
+    const hrs = Math.floor(totalSeconds / 3600)
+    const mins = Math.round((totalSeconds % 3600) / 60)
+    if (hrs === 0 && mins === 0) return '0m'
+    if (hrs === 0) return `${mins}m`
+    return `${hrs}h ${mins}m`
+  }
+
+  const headers = { 'Authorization': `Bearer ${getToken()}` }
+  const jsonHeaders = { ...headers, 'Content-Type': 'application/json' }
+
+  let allDocs = []
+
+  try {
+    // Load all data in parallel
+    const [statsRes, streakRes, docsRes, cardsRes, deadlinesRes] = await Promise.all([
+      fetch('/stats',       { headers }),
+      fetch('/study/streak',{ headers }),
+      fetch('/documents',   { headers }),
+      fetch('/flashcards',  { headers }),
+      fetch('/deadlines',   { headers }),
+    ])
+
+    const stats      = await statsRes.json()
+    const streak     = await streakRes.json()
+    const docsData   = await docsRes.json()
+    const cardsData  = await cardsRes.json()
+    const deadlinesData = await deadlinesRes.json()
+
+    allDocs = docsData.documents || []
+
+    // ── Header ──────────────────────────────────────────
+    const hour = new Date().getHours()
+    const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+    document.querySelector('.page-title').innerHTML = `${greeting}, <em>${stats.user?.name || ''}</em>`
+    document.getElementById('due-sub').innerHTML = stats.flashcards?.due > 0
+      ? `You have <span>${stats.flashcards.due} flashcard${stats.flashcards.due !== 1 ? 's' : ''}</span> due for review today.`
+      : `All caught up! No flashcards due today.`
+
+    // ── Stats ───────────────────────────────────────────
+    document.getElementById('stat-docs').textContent     = stats.documents?.total || 0
+    document.getElementById('stat-docs-sub').textContent = stats.documents?.processing > 0
+      ? `${stats.documents.processing} processing`
+      : `${stats.documents?.ready || 0} indexed`
+    document.getElementById('stat-cards').textContent     = stats.flashcards?.total || 0
+    document.getElementById('stat-cards-sub').textContent = `${stats.flashcards?.due || 0} due today`
+    document.getElementById('stat-mastered').textContent  = stats.flashcards?.mastered || 0
+
+    // ── Study time ────────────────────────────────────
+    document.getElementById('stat-time').textContent = formatDuration(streak.totalSeconds || 0)
+
+    // ── Streak ──────────────────────────────────────────
+    document.getElementById('streak-count').textContent = streak.streak || 0
+    const sidebarStreak = document.getElementById('sidebar-streak')
+    if (sidebarStreak) sidebarStreak.textContent = streak.streak > 0 ? `${streak.streak} days` : 'Start today!'
+
+    if (streak.last7) {
+      document.getElementById('streak-dots').innerHTML = streak.last7.map(d => `
+        <div class="streak-day">
+          <div class="streak-day-bar" style="background:${d.studied ? 'var(--accent)' : 'var(--bg-3)'}"></div>
+          <div class="streak-day-lbl">${d.day[0]}</div>
+        </div>
+      `).join('')
+    }
+
+    // ── Inactivity flag ─────────────────────────────────
+    const daysSince = streak.daysSinceLastActivity ?? 0
+    if (daysSince >= 2) {
+      const banner = document.getElementById('inactivity-banner')
+      banner.style.display = 'flex'
+      document.getElementById('inactivity-title').textContent =
+        daysSince >= 999
+          ? "You haven't started studying yet — let's fix that!"
+          : `It's been ${daysSince} days since your last study session.`
+    }
+
+    // ── Review button ───────────────────────────────────
+    const reviewBtn = document.getElementById('review-btn')
+    reviewBtn.textContent = stats.flashcards?.due > 0
+      ? `🧠 Review ${stats.flashcards.due} cards` : '🧠 Review all cards'
+
+    // ── Bar chart (streak activity) ─────────────────────
+    if (streak.last7) {
+      const max = Math.max(...streak.last7.map(d => d.count), 1)
+      document.getElementById('bar-chart').innerHTML = streak.last7.map(d => `
+        <div class="bar-col">
+          <div class="bar" style="height:${Math.max(4, Math.round((d.count / max) * 84))}px;
+            background:${d.studied ? 'rgba(200,169,110,0.25)' : 'var(--bg-3)'};
+            border-top-color:${d.studied ? 'var(--accent)' : 'var(--border)'}"
+            title="${d.count} activities · ${formatDuration(d.seconds || 0)}"></div>
+          <span class="bar-label">${d.day}</span>
+        </div>
+      `).join('')
+    }
+
+    // ── Recent documents ────────────────────────────────
+    const docs = allDocs.slice(0, 4)
+    document.getElementById('doc-list').innerHTML = docs.length === 0
+      ? `<div style="color:var(--text-3);font-size:12px;padding:8px">No documents yet — <a href="upload.html" style="color:var(--accent)">upload one</a></div>`
+      : docs.map(d => `
+          <a href="chat.html" class="doc-row" style="display:flex;margin-bottom:8px">
+            <div class="doc-icon">📄</div>
+            <div class="doc-info">
+              <div class="doc-name">${d.title}</div>
+              <div class="doc-meta">${d.status === 'ready' ? d.chunk_count + ' chunks · ' : 'processing · '}${timeAgo(d.created_at)}</div>
+            </div>
+            <span class="badge badge-${d.status}">${d.status}</span>
+          </a>`).join('')
+
+    // ── Due flashcards ──────────────────────────────────
+    const due = (cardsData.flashcards || []).filter(c => new Date(c.due_date) <= new Date()).slice(0, 3)
+    document.getElementById('fc-list').innerHTML = due.length === 0
+      ? `<div style="color:var(--text-3);font-size:12px;padding:8px">No cards due — <a href="flashcards.html" style="color:var(--accent)">generate some</a></div>`
+      : due.map(c => `<div class="fc-row"><div class="fc-front">${c.front}</div></div>`).join('')
+
+    // ── Deadlines ─────────────────────────────────────
+    populateDeadlineDocSelect()
+    renderDeadlines(deadlinesData.deadlines || [])
+
+  } catch (err) {
+    console.error('Dashboard error:', err)
+  }
+
+  // ── Deadlines UI ────────────────────────────────────
+  function populateDeadlineDocSelect() {
+    const sel = document.getElementById('deadline-doc')
+    sel.innerHTML = '<option value="">No linked document</option>' +
+      allDocs.map(d => `<option value="${d.id}">${d.title}</option>`).join('')
+  }
+
+  function timeUntil(dateStr, timeStr) {
+    const now  = new Date()
+    const time = timeStr ? timeStr.slice(0, 5) : '23:59'
+    const due  = new Date(`${dateStr}T${time}:00`)
+
+    if (isNaN(due.getTime())) {
+      return { label: '?', color: 'var(--text-3)', bg: 'var(--bg-3)' }
+    }
+
+    const diffMs    = due.getTime() - now.getTime()
+    const totalMins = Math.floor(diffMs / 60000)
+
+    if (diffMs < 0) {
+      const overdueDays = Math.floor(Math.abs(totalMins) / 60 / 24)
+      const label = overdueDays > 0 ? `${overdueDays}d overdue` : `${Math.floor(Math.abs(totalMins) / 60)}h overdue`
+      return { label, color: 'var(--red)', bg: 'rgba(224,92,92,0.1)' }
+    }
+
+    const hrs  = Math.floor(totalMins / 60)
+    const days = Math.floor(hrs / 24)
+
+    if (days === 0 && hrs === 0) return { label: `${totalMins}m left`,        color: 'var(--red)',    bg: 'rgba(224,92,92,0.1)' }
+    if (days === 0)              return { label: `${hrs}h left`,               color: 'var(--red)',    bg: 'rgba(224,92,92,0.1)' }
+    if (days <= 3)               return { label: `${days}d ${hrs % 24}h left`, color: 'var(--accent)', bg: 'rgba(200,169,110,0.1)' }
+    return { label: `${days}d left`, color: 'var(--text-3)', bg: 'var(--bg-3)' }
+  }
+
+  function renderDeadlines(deadlines) {
+    const listEl = document.getElementById('deadline-list')
+
+    if (!deadlines.length) {
+      listEl.innerHTML = `<div style="color:var(--text-3);font-size:12px;padding:8px">No deadlines set — add one above to get reminders.</div>`
+      return
+    }
+
+    // Sort: incomplete first, then by due date
+    const sorted = [...deadlines].sort((a, b) => {
+      if (a.completed !== b.completed) return a.completed ? 1 : -1
+      return new Date(a.due_date) - new Date(b.due_date)
+    })
+
+    listEl.innerHTML = sorted.map(d => {
+      const countdown = timeUntil(d.due_date, d.due_time)
+      let badge, badgeColor, badgeBg
+      if (d.completed) {
+        badge = 'Done'; badgeColor = 'var(--green)'; badgeBg = 'rgba(109,191,130,0.1)'
+      } else {
+        badge = countdown.label; badgeColor = countdown.color; badgeBg = countdown.bg
+      }
+
+      const docName     = d.documents?.title || ''
+      const timeDisplay = d.due_time ? ' at ' + d.due_time.slice(0, 5) : ''
+      const dateDisplay = new Date(d.due_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+      return `
+        <div class="doc-row" style="margin-bottom:8px;${d.completed ? 'opacity:0.5' : ''}">
+          <input type="checkbox" ${d.completed ? 'checked' : ''} onchange="toggleDeadline('${d.id}', this.checked)"
+            style="width:16px;height:16px;accent-color:var(--accent);cursor:pointer;flex-shrink:0" />
+          <div class="doc-info">
+            <div class="doc-name" style="${d.completed ? 'text-decoration:line-through' : ''}">${d.title}</div>
+            <div class="doc-meta">${dateDisplay}${timeDisplay}${docName ? ' · ' + docName : ''}</div>
+          </div>
+          <span class="badge" style="background:${badgeBg};color:${badgeColor}">${badge}</span>
+          <button onclick="deleteDeadline('${d.id}')"
+            style="color:var(--text-3);font-size:18px;background:none;border:none;cursor:pointer;padding:2px 6px"
+            onmouseover="this.style.color='var(--red)'"
+            onmouseout="this.style.color='var(--text-3)'">&times;</button>
+        </div>`
+    }).join('')
+  }
+
+  window.toggleDeadlineForm = function() {
+    const form = document.getElementById('deadline-form')
+    form.style.display = form.style.display === 'none' ? 'block' : 'none'
+  }
+
+  window.addDeadline = async function() {
+    const title = document.getElementById('deadline-title').value.trim()
+    const date  = document.getElementById('deadline-date').value
+    const time  = document.getElementById('deadline-time').value
+    const docId = document.getElementById('deadline-doc').value
+
+    if (!title || !date) { toast('Please enter a title and date'); return }
+
+    try {
+      const res  = await fetch('/deadlines', {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ title, due_date: date, due_time: time || null, document_id: docId || null }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+
+      document.getElementById('deadline-title').value = ''
+      document.getElementById('deadline-date').value  = ''
+      document.getElementById('deadline-time').value  = '09:00'
+      document.getElementById('deadline-doc').value   = ''
+      toggleDeadlineForm()
+      await refreshDeadlines()
+      toast('Deadline added')
+    } catch (err) { toast(`✗ ${err.message}`) }
+  }
+
+  window.toggleDeadline = async function(id, completed) {
+    try {
+      await fetch(`/deadlines/${id}`, {
+        method: 'PATCH',
+        headers: jsonHeaders,
+        body: JSON.stringify({ completed }),
+      })
+      await refreshDeadlines()
+    } catch (err) { toast(`✗ ${err.message}`) }
+  }
+
+  window.deleteDeadline = async function(id) {
+    if (!confirm('Delete this deadline?')) return
+    try {
+      await fetch(`/deadlines/${id}`, { method: 'DELETE', headers })
+      await refreshDeadlines()
+      toast('Deadline removed')
+    } catch (err) { toast(`✗ ${err.message}`) }
+  }
+
+  async function refreshDeadlines() {
+    const res  = await fetch('/deadlines', { headers })
+    const data = await res.json()
+    renderDeadlines(data.deadlines || [])
+  }
+})()
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+server/.env
+scholar-api/.env
+.env
+node_modules/
+__pycache__/
+*.pyc
+*.log

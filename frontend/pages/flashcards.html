@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scholar — Flashcards</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div class="app">
+  <div id="sidebar-root"></div>
+  <main class="main" id="main-content"></main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/shared.js"></script>
+<script>
+(async () => {
+  const _session = await requireAuth()
+  if (!_session) return
+  document.getElementById('sidebar-root').innerHTML = buildSidebar('flashcards')
+  await injectUserInSidebar(_session)
+  logActivity('flashcard')
+  loadStreakInSidebar()
+
+  // ── Token ─────────────────────────────────────────────
+  function getToken() {
+    try {
+      const key = Object.keys(localStorage).find(k => k.includes('-auth-token'))
+      if (!key) return ''
+      return JSON.parse(localStorage.getItem(key))?.access_token || ''
+    } catch { return '' }
+  }
+  function authHeaders() {
+    return { 'Authorization': `Bearer ${getToken()}` }
+  }
+
+  // ── State ─────────────────────────────────────────────
+  let mode      = 'browse'   // 'browse' | 'generate' | 'review' | 'done'
+  let docs      = []
+  let allCards  = []
+  let queue     = []
+  let current   = 0
+  let flipped   = false
+  let done      = []
+  let selectedDoc = null
+  let selectedCount = 10
+
+  const ratings = [
+    { label: 'Again', value: 'again', color: 'var(--red)',    days: '<1d' },
+    { label: 'Hard',  value: 'hard',  color: 'var(--accent)', days: '1d'  },
+    { label: 'Good',  value: 'good',  color: 'var(--teal)',   days: '3d'  },
+    { label: 'Easy',  value: 'easy',  color: 'var(--green)',  days: '7d'  },
+  ]
+
+  // ── Load data ─────────────────────────────────────────
+  async function loadDocs() {
+    try {
+      const res  = await fetch('/documents', { headers: authHeaders() })
+      const data = await res.json()
+      docs = (data.documents || []).filter(d => d.status === 'ready')
+      if (docs.length > 0) selectedDoc = docs[0]
+    } catch (err) { console.error(err) }
+  }
+
+  async function loadCards(docId) {
+    try {
+      const url = docId ? `/flashcards?document_id=${docId}` : '/flashcards'
+      const res  = await fetch(url, { headers: authHeaders() })
+      const data = await res.json()
+      allCards = data.flashcards || []
+    } catch (err) { console.error(err) }
+  }
+
+  // ── BROWSE PAGE ───────────────────────────────────────
+  window.renderBrowse = async function() {
+    await loadCards()
+    const due = allCards.filter(c => new Date(c.due_date) <= new Date())
+
+    document.getElementById('main-content').innerHTML = `
+      <div style="max-width:720px;margin:0 auto">
+        <div class="page-header" style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px">
+          <div>
+            <h1 class="page-title">Flashcards</h1>
+            <p class="page-sub">${allCards.length} cards total · <span>${due.length} due today</span></p>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="renderGenerate()">✨ Generate new cards</button>
+            ${due.length > 0
+              ? `<button class="btn btn-primary" onclick="startReview(null)">🧠 Review ${due.length} due</button>`
+              : `<button class="btn btn-primary" onclick="startReview(null)" ${allCards.length === 0 ? 'disabled' : ''}>🧠 Review all</button>`
+            }
+          </div>
+        </div>
+
+        <div class="three-col" style="margin-bottom:28px">
+          ${[
+            { icon: '🧠', label: 'Total cards',  val: allCards.length, color: 'var(--purple)' },
+            { icon: '⏱',  label: 'Due today',    val: due.length,      color: 'var(--accent)' },
+            { icon: '⚡',  label: 'Mastered',     val: allCards.filter(c => c.interval_days >= 7).length, color: 'var(--green)' },
+          ].map(s => `
+            <div class="stat-card">
+              <div class="stat-top">
+                <span class="stat-label">${s.label}</span>
+                <span style="color:${s.color}">${s.icon}</span>
+              </div>
+              <div class="stat-value" style="color:${s.color}">${s.val}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${allCards.length === 0 ? `
+          <div style="text-align:center;padding:48px;color:var(--text-3)">
+            <div style="font-size:32px;margin-bottom:12px">📭</div>
+            <div style="font-size:14px;margin-bottom:16px">No flashcards yet</div>
+            <button class="btn btn-primary" onclick="renderGenerate()">✨ Generate flashcards</button>
+          </div>
+        ` : `
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${allCards.map(c => `
+              <div class="doc-row" style="flex-direction:column;align-items:stretch;gap:4px">
+                <div style="display:flex;align-items:center;gap:12px">
+                  <div style="flex:1;min-width:0">
+                    <div class="doc-name">${c.front}</div>
+                    <div class="doc-meta">
+                      Due: ${new Date(c.due_date) <= new Date() ? '<span style="color:var(--accent)">now</span>' : new Date(c.due_date).toLocaleDateString()}
+                      · ${c.review_count} reviews · interval ${c.interval_days}d
+                    </div>
+                  </div>
+                  <button onclick="deleteCard('${c.id}')"
+                    style="color:var(--text-3);font-size:18px;background:none;border:none;cursor:pointer;padding:2px 6px"
+                    onmouseover="this.style.color='var(--red)'"
+                    onmouseout="this.style.color='var(--text-3)'">&times;</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `
+  }
+
+  // ── GENERATE PAGE ─────────────────────────────────────
+  window.renderGenerate = function() {
+    const docOptions = docs.length === 0
+      ? `<option disabled>No documents ready — upload one first</option>`
+      : docs.map(d => `<option value="${d.id}" data-title="${d.title}">${d.title}</option>`).join('')
+
+    document.getElementById('main-content').innerHTML = `
+      <div class="center-page">
+        <div class="center-icon">🧠</div>
+        <h1 class="center-title">Generate flashcards</h1>
+        <p class="center-sub">AI creates flashcards from your uploaded document</p>
+
+        <div class="card" style="width:100%;display:flex;flex-direction:column;gap:16px">
+          <div class="form-group">
+            <label class="form-label">Document</label>
+            <select class="form-select" id="doc-select" onchange="onDocChange(this)">
+              ${docOptions}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Number of cards</label>
+            <div class="pill-group">
+              ${[5, 10, 15, 20].map(n => `
+                <button class="pill-btn ${n === 10 ? 'active' : ''}"
+                  onclick="setCount(${n}, this)">${n}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div style="display:flex;gap:10px">
+            <button class="btn btn-ghost" onclick="renderBrowse()" style="flex:1">← Back</button>
+            <button class="btn btn-primary" id="gen-btn" onclick="generateCards()"
+              style="flex:2" ${docs.length === 0 ? 'disabled' : ''}>
+              ✨ Generate flashcards
+            </button>
+          </div>
+
+          ${docs.length === 0 ? `
+            <p style="text-align:center;font-size:12px;color:var(--text-3)">
+              <a href="upload.html" style="color:var(--accent)">Upload a document first →</a>
+            </p>` : ''}
+        </div>
+      </div>
+    `
+  }
+
+  window.onDocChange = function(el) {
+    const opt = el.options[el.selectedIndex]
+    selectedDoc = { id: el.value, title: opt.dataset.title }
+  }
+
+  window.setCount = function(n, btn) {
+    selectedCount = n
+    btn.closest('.pill-group').querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'))
+    btn.classList.add('active')
+  }
+
+  window.generateCards = async function() {
+    if (!selectedDoc) return
+    const btn = document.getElementById('gen-btn')
+    btn.innerHTML = '<span class="spinner"></span> Generating…'
+    btn.disabled = true
+
+    try {
+      const res  = await fetch('/flashcards/generate', {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentId:    selectedDoc.id,
+          documentTitle: selectedDoc.title,
+          cardCount:     selectedCount,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+
+      toast(`✓ ${data.cards.length} flashcards created!`)
+      await renderBrowse()
+
+    } catch (err) {
+      btn.innerHTML = '✨ Generate flashcards'
+      btn.disabled  = false
+      toast(`✗ ${err.message}`)
+    }
+  }
+
+  // ── REVIEW SESSION ────────────────────────────────────
+  window.startReview = function(docId) {
+    const due = allCards.filter(c => new Date(c.due_date) <= new Date())
+    queue   = due.length > 0 ? due : [...allCards]
+    current = 0
+    flipped = false
+    done    = []
+    mode    = 'review'
+    renderReview()
+  }
+
+  window.renderReview = function() {
+    const card = queue[current]
+    if (!card) { renderDone(); return }
+
+    const bars = queue.map((_, i) => {
+      let cls = ''
+      if (i < current) cls = done[i]?.rating !== 'again' ? 'correct' : 'wrong'
+      else if (i === current) cls = 'current'
+      return `<div class="review-bar ${cls}"></div>`
+    }).join('')
+
+    document.getElementById('main-content').innerHTML = `
+      <div style="max-width:560px;margin:0 auto">
+        <div class="review-progress">
+          <button class="btn btn-ghost" style="font-size:12px;padding:6px 12px" onclick="renderBrowse()">← End</button>
+          <div class="review-bars">${bars}</div>
+          <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);flex-shrink:0">
+            ${current + 1}/${queue.length}
+          </span>
+        </div>
+
+        <div class="fc-review-card" id="fc-card" onclick="flipCard()">
+          <div class="fc-card-top">
+            <span>🧠 Flashcard</span>
+            <em>${flipped ? 'Answer' : 'Question'} · tap to flip</em>
+          </div>
+          <div class="fc-card-body">
+            <div class="${flipped ? 'fc-back-text' : 'fc-front-text'}">
+              ${flipped ? card.back : card.front}
+            </div>
+          </div>
+          ${!flipped ? `<div class="fc-card-hint">Tap to reveal answer</div>` : ''}
+        </div>
+
+        <div class="rating-grid" style="display:${flipped ? 'grid' : 'none'}">
+          ${ratings.map(r => `
+            <button class="rating-btn" style="color:${r.color}" onclick="rateCard('${r.value}', '${card.id}')">
+              ${r.label}
+              <span class="days">${r.days}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `
+  }
+
+  window.flipCard = function() {
+    flipped = !flipped
+    renderReview()
+  }
+
+  window.rateCard = async function(rating, cardId) {
+    done.push({ rating })
+    flipped = false
+
+    // Update spaced repetition on server
+    fetch(`/flashcards/${cardId}`, {
+      method: 'PATCH',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating }),
+    }).catch(console.error)
+
+    if (current + 1 >= queue.length) {
+      renderDone()
+    } else {
+      current++
+      renderReview()
+    }
+  }
+
+  window.renderDone = function() {
+    const correct = done.filter(d => d.rating !== 'again').length
+    document.getElementById('main-content').innerHTML = `
+      <div class="center-page">
+        <div style="font-size:48px">🎉</div>
+        <div class="score-big" style="color:var(--accent)">${Math.round((correct / done.length) * 100)}%</div>
+        <p class="center-sub">${correct} of ${done.length} cards remembered</p>
+        <div style="display:flex;gap:12px">
+          <button class="btn btn-ghost" onclick="renderBrowse()">← Back</button>
+          <button class="btn btn-primary" onclick="startReview(null)">↺ Review again</button>
+        </div>
+      </div>
+    `
+  }
+
+  // ── DELETE ────────────────────────────────────────────
+  window.deleteCard = async function(id) {
+    if (!confirm('Delete this flashcard?')) return
+    try {
+      const res = await fetch(`/flashcards/${id}`, { method: 'DELETE', headers: authHeaders() })
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error) }
+      toast('Card deleted')
+      await renderBrowse()
+    } catch (err) { toast(`✗ ${err.message}`) }
+  }
+
+  // ── Init ──────────────────────────────────────────────
+  await loadDocs()
+  await renderBrowse()
+})()
+</script>
+</body>
+</html>

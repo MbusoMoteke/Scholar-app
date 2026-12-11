@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scholar — Materials</title>
+  <link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+<div class="app">
+  <div id="sidebar-root"></div>
+
+  <main class="main" style="max-width:800px;margin:0 auto">
+    <div class="page-header">
+      <h1 class="page-title">Course materials</h1>
+      <p class="page-sub">Upload PDFs, lecture slides, or recordings. The AI extracts and indexes everything.</p>
+    </div>
+
+    <!-- Drop zone -->
+    <div class="drop-zone" id="drop-zone">
+      <input type="file" id="file-input" multiple accept=".pdf,.pptx,.docx,.mp3,.mp4,.txt" />
+      <div class="drop-icon">↑</div>
+      <div class="drop-title">Drop files here, or click to browse</div>
+      <div class="drop-sub">PDF · PPTX · DOCX · MP3 · MP4 — up to 50 MB each</div>
+      <div class="drop-tags">
+        <span class="drop-tag">PDF</span>
+        <span class="drop-tag">Slides</span>
+        <span class="drop-tag">Audio</span>
+        <span class="drop-tag">Notes</span>
+      </div>
+    </div>
+
+    <!-- List -->
+    <div class="section-head">
+      <span class="section-title" id="doc-count">Loading…</span>
+      <span class="section-meta" id="indexed-count"></span>
+    </div>
+    <div id="doc-list">
+      <div style="text-align:center;padding:40px;color:var(--text-3)">
+        <span class="spinner"></span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/shared.js"></script>
+<script>
+(async () => {
+  const _session = await requireAuth()
+  if (!_session) return
+  await injectUserInSidebar(_session)
+  document.getElementById('sidebar-root').innerHTML = buildSidebar('upload')
+  await injectUserInSidebar(_session)
+
+  function getToken() {
+    try {
+      // Find the Supabase auth token key dynamically
+      const key = Object.keys(localStorage).find(k => k.includes('-auth-token'))
+      if (!key) { console.warn('No auth token found in localStorage'); return '' }
+      const parsed = JSON.parse(localStorage.getItem(key))
+      return parsed?.access_token || ''
+    } catch (e) {
+      console.error('getToken error:', e)
+      return ''
+    }
+  }
+
+  function authHeaders() {
+    const token = getToken()
+    console.log('Token found:', token ? token.slice(0, 20) + '...' : 'NONE')
+    return { 'Authorization': `Bearer ${token}` }
+  }
+
+  // ── Load documents from server ──────────────────────
+  async function loadDocs() {
+    try {
+      const res  = await fetch('/documents', { headers: authHeaders() })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      renderList(data.documents || [])
+    } catch (err) {
+      document.getElementById('doc-list').innerHTML =
+        `<div style="color:var(--red);font-size:13px;padding:12px">${err.message}</div>`
+    }
+  }
+
+  function renderList(docs) {
+    document.getElementById('doc-count').textContent = `${docs.length} document${docs.length !== 1 ? 's' : ''}`
+    document.getElementById('indexed-count').textContent = `${docs.filter(d => d.status === 'ready').length} indexed`
+
+    if (docs.length === 0) {
+      document.getElementById('doc-list').innerHTML =
+        `<div style="text-align:center;padding:48px;color:var(--text-3);font-size:13px">
+          No documents yet — upload your first file above
+        </div>`
+      return
+    }
+
+    document.getElementById('doc-list').innerHTML = docs.map(d => {
+      const size = d.file_size ? `${(d.file_size / 1024 / 1024).toFixed(1)} MB` : ''
+      const ago  = timeAgo(d.created_at)
+      return `
+        <div class="doc-row" id="doc-${d.id}" style="flex-direction:column;align-items:stretch;gap:8px">
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="doc-icon">📄</div>
+            <div class="doc-info">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div class="doc-name">${d.title}</div>
+                <span class="badge badge-${d.status}">${d.status}</span>
+              </div>
+              <div class="doc-meta">
+                ${size}${d.chunk_count > 0 ? ` · ${d.chunk_count} chunks` : ''} · ${ago}
+              </div>
+            </div>
+            <div style="margin-left:auto;display:flex;align-items:center;gap:10px">
+              ${d.status === 'ready'
+                ? '<span style="color:var(--teal)">✓</span>'
+                : d.status === 'processing'
+                ? '<span class="spinner"></span>'
+                : '<span style="color:var(--red)">✗</span>'
+              }
+              <button onclick="deleteDoc('${d.id}')"
+                style="color:var(--text-3);font-size:18px;background:none;border:none;cursor:pointer;padding:2px 4px;line-height:1"
+                onmouseover="this.style.color='var(--red)'"
+                onmouseout="this.style.color='var(--text-3)'"
+                title="Remove">×</button>
+            </div>
+          </div>
+        </div>
+      `
+    }).join('')
+  }
+
+  // ── Upload file ─────────────────────────────────────
+  async function uploadFile(file) {
+    // Show uploading row immediately
+    const tempId = 'temp-' + Date.now()
+    const existing = document.getElementById('doc-list')
+    const tempRow = document.createElement('div')
+    tempRow.className = 'doc-row'
+    tempRow.id = tempId
+    tempRow.innerHTML = `
+      <div class="doc-icon">📄</div>
+      <div class="doc-info">
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="doc-name">${file.name}</div>
+          <span class="badge badge-processing">uploading</span>
+        </div>
+        <div class="doc-meta">${(file.size / 1024 / 1024).toFixed(1)} MB · just now</div>
+        <div class="progress-wrap" style="margin-top:6px">
+          <div class="progress-bar" id="progress-${tempId}" style="width:0%;background:var(--teal)"></div>
+        </div>
+      </div>
+      <span class="spinner"></span>
+    `
+    // Remove empty state if present
+    const empty = existing.querySelector('[style*="No documents"]')
+    if (empty) empty.remove()
+    existing.insertBefore(tempRow, existing.firstChild)
+
+    // Animate progress bar
+    let p = 0
+    const iv = setInterval(() => {
+      p += Math.random() * 12
+      if (p > 90) p = 90
+      const bar = document.getElementById(`progress-${tempId}`)
+      if (bar) bar.style.width = p + '%'
+    }, 200)
+
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+
+      const res  = await fetch('/upload', { method: 'POST', headers: authHeaders(), body: formData })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+
+      clearInterval(iv)
+      tempRow.remove()
+      toast(`✓ ${file.name} uploaded`)
+      await loadDocs()
+
+      // Poll for processing completion
+      pollDoc(data.document.id)
+
+    } catch (err) {
+      clearInterval(iv)
+      tempRow.remove()
+      toast(`✗ ${err.message}`)
+    }
+  }
+
+  // ── Poll until doc is ready ─────────────────────────
+  async function pollDoc(id) {
+    let attempts = 0
+    const iv = setInterval(async () => {
+      attempts++
+      if (attempts > 20) { clearInterval(iv); return }
+      await loadDocs()
+      const res  = await fetch('/documents', { headers: authHeaders() })
+      const data = await res.json()
+      const doc  = (data.documents || []).find(d => d.id === id)
+      if (doc && doc.status === 'ready') {
+        clearInterval(iv)
+        await loadDocs()
+      }
+    }, 2000)
+  }
+
+  // ── Delete document ─────────────────────────────────
+  window.deleteDoc = async function(id) {
+    if (!confirm('Remove this document?')) return
+    try {
+      const res = await fetch(`/documents/${id}`, { method: 'DELETE', headers: authHeaders() })
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error) }
+      toast('Document removed')
+      await loadDocs()
+    } catch (err) {
+      toast(`✗ ${err.message}`)
+    }
+  }
+
+  // ── Time ago helper ─────────────────────────────────
+  function timeAgo(dateStr) {
+    const diff = Date.now() - new Date(dateStr).getTime()
+    const mins = Math.floor(diff / 60000)
+    if (mins < 1)  return 'just now'
+    if (mins < 60) return `${mins}m ago`
+    const hrs = Math.floor(mins / 60)
+    if (hrs < 24)  return `${hrs}h ago`
+    return `${Math.floor(hrs / 24)}d ago`
+  }
+
+  // ── Drop zone ───────────────────────────────────────
+  const zone      = document.getElementById('drop-zone')
+  const fileInput = document.getElementById('file-input')
+
+  zone.addEventListener('dragover',  e => { e.preventDefault(); zone.classList.add('drag-over') })
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'))
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('drag-over')
+    Array.from(e.dataTransfer.files).forEach(uploadFile)
+  })
+  fileInput.addEventListener('change', e => {
+    Array.from(e.target.files).forEach(uploadFile)
+    fileInput.value = ''
+  })
+
+  // Initial load
+  await loadDocs()
+})()
+</script>
+</body>
+</html>

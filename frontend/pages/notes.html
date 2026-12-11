@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scholar — Notes</title>
+  <link rel="stylesheet" href="../css/style.css" />
+  <style>
+    .notes-layout {
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Notes list panel */
+    .notes-list {
+      width: 260px;
+      flex-shrink: 0;
+      border-right: 1px solid var(--border);
+      background: var(--bg-1);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    .notes-list-header {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .notes-list-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      flex: 1;
+    }
+
+    .new-note-btn {
+      width: 28px; height: 28px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: #0f0e0c;
+      border: none;
+      cursor: pointer;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      line-height: 1;
+    }
+    .new-note-btn:hover { opacity: 0.85; }
+
+    /* Doc filter */
+    .doc-filter {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .doc-filter select {
+      width: 100%;
+      padding: 6px 10px;
+      border-radius: 7px;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: 12px;
+      outline: none;
+    }
+
+    .notes-scroll { flex: 1; overflow-y: auto; padding: 8px; }
+
+    .note-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-bottom: 4px;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .note-item:hover { background: var(--bg-2); border-color: var(--border); }
+    .note-item.active { background: var(--accent-dim); border-color: var(--accent-2); }
+
+    .note-item-title {
+      font-size: 13px;
+      color: var(--text);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .note-item.active .note-item-title { color: var(--accent); }
+
+    .note-item-meta {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 2px;
+      font-family: var(--font-mono);
+    }
+
+    .note-item-preview {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Editor panel */
+    .notes-editor {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .editor-topbar {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .note-title-input {
+      flex: 1;
+      background: none;
+      border: none;
+      outline: none;
+      font-family: var(--font-display);
+      font-size: 20px;
+      color: var(--text);
+    }
+    .note-title-input::placeholder { color: var(--text-3); }
+
+    .editor-meta {
+      font-size: 11px;
+      color: var(--text-3);
+      font-family: var(--font-mono);
+      flex-shrink: 0;
+    }
+
+    .delete-note-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: var(--text-3);
+      font-size: 16px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      transition: all 0.15s;
+    }
+    .delete-note-btn:hover { color: var(--red); background: rgba(224,92,92,0.1); }
+
+    .note-content-area {
+      flex: 1;
+      padding: 24px 28px;
+      overflow-y: auto;
+    }
+
+    .note-textarea {
+      width: 100%;
+      height: 100%;
+      background: none;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.8;
+      resize: none;
+      font-family: var(--font-body);
+    }
+    .note-textarea::placeholder { color: var(--text-3); }
+
+    .save-indicator {
+      font-size: 11px;
+      color: var(--text-3);
+      font-family: var(--font-mono);
+      padding: 0 20px 12px;
+      flex-shrink: 0;
+    }
+
+    /* Empty state */
+    .notes-empty {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: var(--text-3);
+    }
+    .notes-empty-icon { font-size: 40px; }
+    .notes-empty-title { font-size: 15px; color: var(--text-2); }
+    .notes-empty-sub   { font-size: 12px; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div id="sidebar-root"></div>
+
+  <div class="notes-layout">
+    <!-- Notes list -->
+    <div class="notes-list">
+      <div class="notes-list-header">
+        <span class="notes-list-title">Notes</span>
+        <button class="new-note-btn" onclick="newNote()" title="New note">+</button>
+      </div>
+
+      <div class="doc-filter">
+        <select id="doc-filter" onchange="filterByDoc(this.value)">
+          <option value="">All documents</option>
+        </select>
+      </div>
+
+      <div class="notes-scroll" id="notes-scroll">
+        <div style="text-align:center;padding:24px;color:var(--text-3);font-size:12px">
+          <span class="spinner"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Editor -->
+    <div class="notes-editor" id="notes-editor">
+      <div class="notes-empty">
+        <div class="notes-empty-icon">📝</div>
+        <div class="notes-empty-title">No note selected</div>
+        <div class="notes-empty-sub">Select a note or create a new one</div>
+        <button class="btn btn-primary" onclick="newNote()" style="margin-top:8px">+ New note</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/auth.js"></script>
+<script src="../js/shared.js"></script>
+<script>
+(async () => {
+  const _session = await requireAuth()
+  if (!_session) return
+  document.getElementById('sidebar-root').innerHTML = buildSidebar('notes')
+  await injectUserInSidebar(_session)
+
+  function getToken() {
+    try {
+      const key = Object.keys(localStorage).find(k => k.includes('-auth-token'))
+      if (!key) return ''
+      return JSON.parse(localStorage.getItem(key))?.access_token || ''
+    } catch { return '' }
+  }
+  function authHeaders() {
+    return { 'Authorization': `Bearer ${getToken()}` }
+  }
+
+  let notes       = []
+  let docs        = []
+  let activeNote  = null
+  let saveTimer   = null
+  let filterDocId = ''
+
+  function timeAgo(dateStr) {
+    const diff = Date.now() - new Date(dateStr).getTime()
+    const mins = Math.floor(diff / 60000)
+    if (mins < 1)  return 'just now'
+    if (mins < 60) return `${mins}m ago`
+    const hrs = Math.floor(mins / 60)
+    if (hrs < 24)  return `${hrs}h ago`
+    return `${Math.floor(hrs / 24)}d ago`
+  }
+
+  // ── Load documents ────────────────────────────────────
+  async function loadDocs() {
+    try {
+      const res  = await fetch('/documents', { headers: authHeaders() })
+      const data = await res.json()
+      docs = (data.documents || []).filter(d => d.status === 'ready')
+
+      const select = document.getElementById('doc-filter')
+      select.innerHTML = '<option value="">All documents</option>' +
+        docs.map(d => `<option value="${d.id}">${d.title}</option>`).join('')
+    } catch (err) { console.error(err) }
+  }
+
+  // ── Load notes ────────────────────────────────────────
+  async function loadNotes() {
+    try {
+      const url  = filterDocId ? `/notes?document_id=${filterDocId}` : '/notes'
+      const res  = await fetch(url, { headers: authHeaders() })
+      const data = await res.json()
+      notes = data.notes || []
+      renderNotesList()
+    } catch (err) { console.error(err) }
+  }
+
+  function renderNotesList() {
+    const el = document.getElementById('notes-scroll')
+    if (notes.length === 0) {
+      el.innerHTML = `
+        <div style="text-align:center;padding:24px;color:var(--text-3);font-size:12px">
+          No notes yet<br>
+          <button onclick="newNote()" style="color:var(--accent);background:none;border:none;cursor:pointer;font-size:12px;margin-top:6px">+ Create one</button>
+        </div>`
+      return
+    }
+    el.innerHTML = notes.map(n => `
+      <div class="note-item ${activeNote?.id === n.id ? 'active' : ''}"
+           onclick="openNote('${n.id}')">
+        <div class="note-item-title">${n.title || 'Untitled note'}</div>
+        <div class="note-item-meta">${timeAgo(n.updated_at)}</div>
+        <div class="note-item-preview">${n.content ? n.content.slice(0, 60) : 'Empty note…'}</div>
+      </div>
+    `).join('')
+  }
+
+  // ── Open note ─────────────────────────────────────────
+  window.openNote = function(id) {
+    activeNote = notes.find(n => n.id === id)
+    if (!activeNote) return
+    renderNotesList()
+    renderEditor()
+  }
+
+  function renderEditor() {
+    if (!activeNote) return
+    const docTitle = docs.find(d => d.id === activeNote.document_id)?.title || 'Unknown document'
+
+    document.getElementById('notes-editor').innerHTML = `
+      <div class="editor-topbar">
+        <input
+          class="note-title-input"
+          id="note-title"
+          value="${escapeHtml(activeNote.title)}"
+          placeholder="Note title…"
+          oninput="scheduleSave()"
+        />
+        <span class="editor-meta">${docTitle} · ${timeAgo(activeNote.updated_at)}</span>
+        <button class="delete-note-btn" onclick="deleteNote('${activeNote.id}')" title="Delete note">🗑</button>
+      </div>
+      <div class="note-content-area">
+        <textarea
+          class="note-textarea"
+          id="note-content"
+          placeholder="Start writing your notes here…"
+          oninput="scheduleSave()"
+        >${escapeHtml(activeNote.content)}</textarea>
+      </div>
+      <div class="save-indicator" id="save-indicator">All changes saved</div>
+    `
+  }
+
+  // ── Auto-save ─────────────────────────────────────────
+  window.scheduleSave = function() {
+    document.getElementById('save-indicator').textContent = 'Saving…'
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(saveNote, 800)
+  }
+
+  async function saveNote() {
+    if (!activeNote) return
+    const title   = document.getElementById('note-title')?.value || 'Untitled note'
+    const content = document.getElementById('note-content')?.value || ''
+
+    try {
+      const res  = await fetch(`/notes/${activeNote.id}`, {
+        method: 'PATCH',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, content }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+
+      // Update local state
+      activeNote.title   = title
+      activeNote.content = content
+      activeNote.updated_at = data.note.updated_at
+      const idx = notes.findIndex(n => n.id === activeNote.id)
+      if (idx !== -1) notes[idx] = { ...notes[idx], title, content, updated_at: data.note.updated_at }
+
+      document.getElementById('save-indicator').textContent = 'All changes saved'
+      renderNotesList()
+    } catch (err) {
+      document.getElementById('save-indicator').textContent = '✗ Save failed'
+      console.error(err)
+    }
+  }
+
+  // ── New note ──────────────────────────────────────────
+  window.newNote = async function() {
+    // Pick first doc or filtered doc
+    const docId = filterDocId || docs[0]?.id
+    if (!docId) {
+      toast('Upload a document first to attach notes to it')
+      return
+    }
+
+    try {
+      const res  = await fetch('/notes', {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ document_id: docId, title: 'Untitled note', content: '' }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+
+      notes.unshift(data.note)
+      activeNote = data.note
+      renderNotesList()
+      renderEditor()
+      document.getElementById('note-title')?.focus()
+    } catch (err) {
+      toast(`✗ ${err.message}`)
+    }
+  }
+
+  // ── Delete note ───────────────────────────────────────
+  window.deleteNote = async function(id) {
+    if (!confirm('Delete this note?')) return
+    try {
+      await fetch(`/notes/${id}`, { method: 'DELETE', headers: authHeaders() })
+      notes = notes.filter(n => n.id !== id)
+      activeNote = notes[0] || null
+      renderNotesList()
+      if (activeNote) renderEditor()
+      else {
+        document.getElementById('notes-editor').innerHTML = `
+          <div class="notes-empty">
+            <div class="notes-empty-icon">📝</div>
+            <div class="notes-empty-title">No note selected</div>
+            <div class="notes-empty-sub">Select a note or create a new one</div>
+            <button class="btn btn-primary" onclick="newNote()" style="margin-top:8px">+ New note</button>
+          </div>`
+      }
+      toast('Note deleted')
+    } catch (err) { toast(`✗ ${err.message}`) }
+  }
+
+  // ── Filter by doc ─────────────────────────────────────
+  window.filterByDoc = async function(docId) {
+    filterDocId = docId
+    activeNote  = null
+    await loadNotes()
+    document.getElementById('notes-editor').innerHTML = `
+      <div class="notes-empty">
+        <div class="notes-empty-icon">📝</div>
+        <div class="notes-empty-title">No note selected</div>
+        <div class="notes-empty-sub">Select a note or create a new one</div>
+        <button class="btn btn-primary" onclick="newNote()" style="margin-top:8px">+ New note</button>
+      </div>`
+  }
+
+  function escapeHtml(str) {
+    return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+  }
+
+  // ── Init ──────────────────────────────────────────────
+  await loadDocs()
+  await loadNotes()
+  if (notes.length > 0) { activeNote = notes[0]; renderEditor() }
+})()
+</script>
+</body>
+</html>
